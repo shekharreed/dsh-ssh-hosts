@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SSH 终端",
+    "description": "在右侧栏管理 SSH 主机，一键在原生终端里连上远端系统。支持密码、私钥、ssh-agent、跳板机与 ~/.ssh/config 导入。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

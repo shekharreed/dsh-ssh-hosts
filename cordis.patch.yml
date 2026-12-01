@@ -1,3 +1,3 @@
 - insert:
     - id: ssh-terminal
-      name: 'dsh-ssh-terminal'
+      name: 'dsh-ssh-hosts'

@@ -1,7 +1,6 @@
 {
-  "name": "dsh-ssh-terminal",
-  "version": "0.1.0",
-  "private": true,
+  "name": "dsh-ssh-hosts",
+  "version": "0.2.0",
   "description": "SSH hosts and native terminal tabs in the DSH right sidebar",
   "license": "MIT",
   "keywords": [
@@ -11,6 +10,15 @@
     "ssh",
     "terminal"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shekharreed/dsh-ssh-hosts.git"
+  },
+  "homepage": "https://github.com/shekharreed/dsh-ssh-hosts#readme",
+  "bugs": {
+    "url": "https://github.com/shekharreed/dsh-ssh-hosts/issues"
+  },
+  "author": "Shekhar Reed",
   "type": "module",
   "exports": {
     ".": "./index.js",

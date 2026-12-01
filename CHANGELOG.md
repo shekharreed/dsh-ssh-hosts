@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
+### Changed
+
+- Renamed the package and repository from `dsh-ssh-terminal` to `dsh-ssh-hosts`. The npm name `dsh-ssh-terminal` is owned by an unrelated package, so installations must use the new name.
+- The client module id and sidebar tab id changed to `dsh-ssh-hosts`; this is why the release is a breaking bump.
+- Removed `private` from the package manifest so the bundle can be published to npm.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

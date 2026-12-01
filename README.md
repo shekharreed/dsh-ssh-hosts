@@ -1,8 +1,8 @@
-# dsh-ssh-terminal
+# dsh-ssh-hosts
 
 SSH host management and native terminal tabs in the **DeepSeek Harness** right sidebar. Save hosts in an **SSH** panel, then open them directly from the terminal's installed-shell menu. Passwords, private keys, ssh-agent, jump hosts, and read-only `~/.ssh/config` import are supported.
 
-> **Status:** local development bundle. It is installed into a DSH profile as a `link:` dependency and has no published release yet.
+> **Status:** version 0.2.0. Install from npm, a tagged release, or a local checkout.
 
 ## Features
 
@@ -23,13 +23,23 @@ SSH host management and native terminal tabs in the **DeepSeek Harness** right s
 
 ## Installation
 
-The `web` profile installs this package from the local checkout as a `link:` dependency:
+From npm:
+
+```bash
+plugin_manager install_bundle dsh-ssh-hosts
+```
+
+From a tagged release:
+
+```bash
+plugin_manager install_bundle github:shekharreed/dsh-ssh-hosts#v0.2.0
+```
+
+For local development, install the checkout as a `link:` dependency:
 
 ```bash
 plugin_manager install_bundle: <this checkout>
 ```
-
-A published install (git tag or npm) is not configured yet.
 
 ## Usage
 
@@ -117,4 +127,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and test comman
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 dsh-ssh-terminal contributors.
+[MIT](LICENSE). Copyright (c) 2026 dsh-ssh-hosts contributors.

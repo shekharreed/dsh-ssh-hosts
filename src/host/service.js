@@ -365,7 +365,7 @@ export class SshTerminalService {
   /** @param {string} message - diagnostic. */
   warn(message) {
     try {
-      this.ctx?.logger?.warn?.(`dsh-ssh-terminal: ${message}`)
+      this.ctx?.logger?.warn?.(`dsh-ssh-hosts: ${message}`)
     } catch {
       // A logger failure must not change the outcome.
     }

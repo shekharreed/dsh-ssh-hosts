@@ -1,11 +1,11 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-ssh-terminal',
+  id: 'dsh-ssh-hosts',
   factory(require) {
     const React = require('react')
     const { useState, useEffect, useRef } = React
     const h = React.createElement
     const NS = 'sshTerminal'
-    const PLUGIN_ID = 'dsh-ssh-terminal'
+    const PLUGIN_ID = 'dsh-ssh-hosts'
 
     const zh = {
       tabTitle: 'SSH',

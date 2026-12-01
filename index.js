@@ -1,12 +1,12 @@
 /**
- * Host half of dsh-ssh-terminal: SSH host records, generated launchers, the
+ * Host half of dsh-ssh-hosts: SSH host records, generated launchers, the
  * terminal shell-menu contribution, and `/api/ssh-terminal/*` routes.
  */
 
 import { registerApi } from './src/host/api.js'
 import { SshTerminalService } from './src/host/service.js'
 
-export const name = 'dsh-ssh-terminal'
+export const name = 'dsh-ssh-hosts'
 
 /**
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.

@@ -526,7 +526,7 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'dsh-ssh-primary', onClick: () => setEditor({ host: null }) }, t('add')),
               h('button', { type: 'button', className: 'dsh-ssh-secondary', onClick: () => setImporter({ hosts: [], loading: true, selected: new Set(), error: '' }) }, t('import')))) : null,
           phase === 'ready' && hosts.length > 0 ? h('div', { className: 'dsh-ssh-list' },
-            hosts.map(host => HostRow({
+            hosts.map(host => h(HostRow, {
               key: host.id, host, t, busy: busyId === host.id,
               onConnect: () => { void connect(host) },
               onEdit: () => setEditor({ host }),
@@ -535,12 +535,12 @@ window.__ModuleLoader__.load({
             })),
             h('div', { className: 'dsh-ssh-footer' },
               h('button', { type: 'button', className: 'dsh-ssh-link', onClick: () => setImporter({ hosts: [], loading: true, selected: new Set(), error: '' }) }, t('import')))) : null),
-        editor !== null ? EditorModal({
+        editor !== null ? h(EditorModal, {
           t, client, host: editor.host,
           onClose: () => setEditor(null),
           onSaved: async () => { setEditor(null); setNotice(t('saved')); await reload() },
         }) : null,
-        importer !== null ? ImportModal({
+        importer !== null ? h(ImportModal, {
           t, client,
           onClose: () => setImporter(null),
           onImported: async (count) => {
@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
             await reload()
           },
         }) : null,
-        confirming !== null ? ConfirmDialog({
+        confirming !== null ? h(ConfirmDialog, {
           t, host: confirming,
           onCancel: () => setConfirming(null),
           onConfirm: () => { void remove(confirming) },

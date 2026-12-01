@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A host with `menuEntry: false` could not be opened from the SSH panel because its launcher was missing from the controller's candidate discovery. Launchability no longer depends on any menu flag.
+- The add-host and import dialogs are now rendered as components instead of being called as plain functions during the page render. The previous call changed the page's hook order and blanked the right sidebar when a dialog opened; a render regression test covers it.
 
 ## [0.2.1] - 2026-12-01
 

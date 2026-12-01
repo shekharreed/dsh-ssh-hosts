@@ -17,14 +17,63 @@ const React = {
 }
 
 /** Evaluate the browser client module and return its plugin object. */
-function loadPlugin() {
+function loadPlugin(react = React) {
   let factory
   const window = { __ModuleLoader__: { load: registration => { factory = registration.factory } } }
   new Function('window', clientSource)(window)
   return factory(name => {
-    if (name === 'react') return React
+    if (name === 'react') return react
     throw new Error(`unexpected client dependency: ${name}`)
   })
+}
+
+/**
+ * Tiny render harness for hook order: components are not invoked by
+ * `createElement`, so a provider must render them through React rather than
+ * calling the function during its own render.
+ */
+function createRenderHarness() {
+  let index = 0
+  let values = {}
+  const react = {
+    createElement(type, props, ...children) {
+      return { type, props: props ?? {}, children: children.flat() }
+    },
+    useState(initial) {
+      const at = index++
+      return [at in values ? values[at] : initial, () => {}]
+    },
+    useEffect() {
+      index++
+    },
+    useRef() {
+      index++
+      return { current: null }
+    },
+  }
+  return {
+    react,
+    render(component, props, nextValues = {}) {
+      index = 0
+      values = nextValues
+      return { tree: component(props), count: index }
+    },
+  }
+}
+
+/** @returns the first element matching the predicate, depth first. */
+function findElement(node, predicate) {
+  if (node === null || node === undefined) return undefined
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, predicate)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  if (typeof node !== 'object') return undefined
+  if (predicate(node)) return node
+  return findElement(node.children, predicate)
 }
 
 /** @returns a client Context stub that runs effects immediately. */
@@ -162,6 +211,41 @@ test('opening an SSH tab restores the remembered local shell', async () => {
     phase = 'creating'
     openListener()
     assert.equal(PREFERENCES.get('dsh.terminal.shell'), '/bin/zsh')
+  } finally {
+    for (const dispose of context.disposers.reverse()) dispose()
+    globalThis.fetch = undefined
+    globalThis.localStorage = undefined
+  }
+})
+
+test('opening the host editor keeps the page hook order and renders a component', () => {
+  installBrowser(undefined)
+  const harness = createRenderHarness()
+  const context = createContext({
+    webTerminals: { launchShells: async () => ({ shells: [], selectedShell: undefined }) },
+    sidebarRight: { openTabIn() {}, tabsIn: () => [] },
+  })
+  try {
+    loadPlugin(harness.react).apply(context)
+    const page = context.slots.registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab').component
+    const props = {
+      client: { list: async () => ({ hosts: [] }), health: async () => ({ sshAvailable: true }) },
+      sessionId: 'session-1',
+      t: key => key,
+    }
+    const base = harness.render(page, props)
+    const editing = harness.render(page, props, { 4: { host: null } })
+    assert.equal(editing.count, base.count, 'the editor must not run its hooks in the page render')
+    const editor = findElement(editing.tree, node => typeof node.type === 'function' && node.props.onSaved !== undefined)
+    assert.ok(editor !== undefined)
+    const editorBody = harness.render(editor.type, editor.props)
+    assert.ok(findElement(editorBody.tree, node => node.props.className === 'dsh-ssh-modal'))
+    const importing = harness.render(page, props, { 5: { hosts: [], loading: true, selected: new Set(), error: '' } })
+    assert.equal(importing.count, base.count, 'the importer must not run its hooks in the page render')
+    const importer = findElement(importing.tree, node => typeof node.type === 'function' && node.props.onImported !== undefined)
+    assert.ok(importer !== undefined)
+    const importerBody = harness.render(importer.type, importer.props)
+    assert.ok(findElement(importerBody.tree, node => node.props.className === 'dsh-ssh-modal'))
   } finally {
     for (const dispose of context.disposers.reverse()) dispose()
     globalThis.fetch = undefined

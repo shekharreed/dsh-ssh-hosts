@@ -1,10 +1,10 @@
-/** Host-side orchestration: records, credentials, launchers, menu and probes. */
+/** Host-side orchestration: records, credentials, launchers, launch targets and probes. */
 
 import { chmod, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { LauncherFactory } from './launcher.js'
-import { MenuRegistry } from './menu.js'
+import { LaunchTargets } from './launch-targets.js'
 import { toHostView, validateHostInput } from './model.js'
 import { probeHost } from './probe.js'
 import { readSshConfig } from './sshconfig.js'
@@ -17,10 +17,9 @@ const DEFAULTS = {
   sshConfigPath: '~/.ssh/config',
   connectTimeoutMs: 8000,
   probeTimeoutMs: 20000,
-  menuEntries: true,
 }
 
-/** One plugin instance: owns the store, launchers and the terminal menu contribution. */
+/** One plugin instance: owns the store, launchers and the terminal launch targets. */
 export class SshTerminalService {
   /**
    * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
@@ -36,7 +35,7 @@ export class SshTerminalService {
       sshBinary: this.config.sshBinary,
       nodePath: process.execPath,
     })
-    this.menu = new MenuRegistry({ warn: message => this.warn(message) })
+    this.targets = new LaunchTargets({ warn: message => this.warn(message) })
     /** @type {object[]} */
     this.records = []
     /** @type {Record<string, { password?: string, passphrase?: string }>} */
@@ -53,17 +52,17 @@ export class SshTerminalService {
     this.secrets = await this.store.readSecrets()
     await this.launcher.writeAskpassHelper()
     await this.syncLaunchers()
-    this.syncMenu()
+    this.syncTargets()
   }
 
   /** @param {object} controller - live terminal controller service. */
   attachController(controller) {
-    this.menu.attach(controller)
+    this.targets.attach(controller)
   }
 
-  /** Remove this plugin's contributions from the terminal menu. */
+  /** Remove this plugin's launcher paths from the terminal controller. */
   dispose() {
-    this.menu.clear()
+    this.targets.clear()
   }
 
   /** @returns {Promise<object[]>} browser-safe host list. */
@@ -107,7 +106,7 @@ export class SshTerminalService {
       this.records = nextRecords
       this.secrets = nextSecrets
       await this.syncLaunchers()
-      this.syncMenu()
+      this.syncTargets()
       return toHostView(record, secret)
     })
   }
@@ -131,7 +130,7 @@ export class SshTerminalService {
       this.records = nextRecords
       this.secrets = nextSecrets
       await this.syncLaunchers()
-      this.syncMenu()
+      this.syncTargets()
       return { id }
     })
   }
@@ -187,7 +186,7 @@ export class SshTerminalService {
       const next = { ...record, lastUsedAt: Date.now() }
       this.records = this.records.map(candidate => candidate.id === id ? next : candidate)
       await this.store.writeHosts(this.records)
-      this.syncMenu()
+      this.syncTargets()
       return { shellPath: artifact.path, label: artifact.label, title: artifact.label, host: toHostView(next, secret) }
     })
   }
@@ -236,7 +235,6 @@ export class SshTerminalService {
             auth: candidate.identityFile ? 'key' : 'agent',
             keyPath: candidate.identityFile,
             proxyJump: candidate.proxyJump,
-            menuEntry: true,
             keepAlive: true,
           }, { records: nextRecords })
         } catch {
@@ -250,7 +248,7 @@ export class SshTerminalService {
         await this.store.writeHosts(nextRecords)
         this.records = nextRecords
         await this.syncLaunchers()
-        this.syncMenu()
+        this.syncTargets()
       }
       return { imported, skipped }
     })
@@ -260,13 +258,16 @@ export class SshTerminalService {
   async health() {
     await this.ready
     const ssh = await this.#binaryAvailable(this.config.sshBinary)
+    const targets = this.targets.state()
     return {
       ok: true,
       dataDir: this.dir,
       sshBinary: this.config.sshBinary,
       sshAvailable: ssh,
       hosts: this.records.length,
-      menu: this.menu.state(),
+      launchMode: targets.mode,
+      launchTargets: targets.size,
+      attached: targets.attached,
     }
   }
 
@@ -305,27 +306,20 @@ export class SshTerminalService {
     await this.launcher.cleanupOrphans(this.records)
   }
 
-  /** Publish the current launcher set to the terminal menu. */
-  syncMenu() {
-    if (!this.config.menuEntries) {
-      this.menu.setAll([])
-    } else {
-      this.menu.setAll(this.records.filter(record => record.menuEntry !== false).map(record => this.launcher.pathFor(record)))
-    }
+  /** Publish the current launcher set to the terminal controller as launch-only targets. */
+  syncTargets() {
+    this.targets.setAll(this.records.map(record => this.launcher.pathFor(record)))
     void this.#writeState()
   }
 
   /** Write a small diagnostic snapshot next to the store; it never contains credentials. */
   async #writeState() {
     const file = path.join(this.dir, 'state.json')
-    const controller = this.menu.state()
     const body = {
       updatedAt: Date.now(),
-      hosts: this.records.map(record => ({ id: record.id, name: record.name, menuEntry: record.menuEntry !== false })),
-      menu: controller,
-      candidates: Array.isArray(this.menu.controller?.config?.shellCandidates)
-        ? [...this.menu.controller.config.shellCandidates]
-        : [],
+      dataDir: this.dir,
+      targets: this.targets.state(),
+      hosts: this.records.map(record => ({ id: record.id, name: record.name })),
     }
     try {
       await writeFile(file, JSON.stringify(body, null, 2) + '\n', { mode: 0o600 })
@@ -419,7 +413,6 @@ function normalizeConfig(config) {
     sshConfigPath: text(source.sshConfigPath) || DEFAULTS.sshConfigPath,
     connectTimeoutMs: positive(source.connectTimeoutMs, DEFAULTS.connectTimeoutMs),
     probeTimeoutMs: positive(source.probeTimeoutMs, DEFAULTS.probeTimeoutMs),
-    menuEntries: source.menuEntries !== false,
     dataDir: text(source.dataDir) || path.join(home, 'ssh-terminal'),
   }
 }

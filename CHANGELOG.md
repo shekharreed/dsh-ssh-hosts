@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+### Changed
+
+- SSH hosts are **launch-only terminal targets**: they open from the SSH panel and no longer appear in the terminal's installed-shell menu. The new-terminal menu stays local-shell-only.
+- The terminal's remembered shell (`dsh.terminal.shell`) now records only local shell choices; opening an SSH tab no longer changes what the next new terminal starts.
+- `LaunchTargets` registers launchers in `launchCandidates` when the terminal controller exposes that list, and falls back to `shellCandidates` on older DSH versions. A client compatibility layer keeps both paths invisible to the shell menu; see `docs/DESIGN.md` §14.
+
+### Removed
+
+- `menuEntry` host field and the "Show in terminal menu" form toggle.
+- `menuEntries` plugin configuration key.
+
+### Fixed
+
+- A host with `menuEntry: false` could not be opened from the SSH panel because its launcher was missing from the controller's candidate discovery. Launchability no longer depends on any menu flag.
+- The add-host and import dialogs are now rendered as components instead of being called as plain functions during the page render. The previous call changed the page's hook order and blanked the right sidebar when a dialog opened; a render regression test covers it.
+
 ## [0.2.1] - 2026-12-01
 
 ### Changed

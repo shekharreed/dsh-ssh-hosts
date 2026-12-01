@@ -5,7 +5,7 @@ Manage SSH hosts from the DeepSeek Harness right sidebar and connect to them in 
 ## Features
 
 - **SSH** page in the right sidebar: host list, empty-state guide, add / edit / delete, and connection test.
-- Each saved host appears as one entry in the terminal's installed-shell menu (can be disabled); selecting it opens a remote terminal.
+- SSH hosts are launch-only targets: clicking a host row opens a remote terminal, and the new-terminal shell menu stays local-shell-only.
 - The terminal reuses DSH's built-in xterm.js + PTY: themes, font size, scrollback, resize, copy/paste, floating and fullscreen modes all work; full-screen programs such as vim, htop, and tmux run normally.
 - Authentication: password, private key, ssh-agent; optional jump host (ProxyJump) and extra ssh arguments.
 - Passwords are saved by default (or not saved and entered per session) under `$DSH_HOME/ssh-terminal/secrets.json` (mode 0600); after startup an askpass helper answers prompts automatically.
@@ -14,10 +14,10 @@ Manage SSH hosts from the DeepSeek Harness right sidebar and connect to them in 
 
 ## Usage
 
-1. Open the right sidebar and click the **SSH hosts** guide card (or the dropdown next to the `terminal.new` command).
+1. Open the right sidebar and click the **SSH hosts** guide card.
 2. Click **Add host**, fill in name, host, port, and user, then choose the authentication method; **Test connection** verifies before saving.
-3. After saving, the host appears in the list and as `SSH · <name>` in the terminal shell menu.
-4. Click the host row (or the menu entry) to open a terminal tab and operate the remote system.
+3. After saving, the host appears in the list; the terminal tab title is `SSH · <name>`.
+4. Click the host row to open a terminal tab and operate the remote system.
 5. Reopening the right sidebar, refreshing the page, or switching windows reconnects the terminal to the still-running ssh process; closing the tab ends that connection.
 
 ## Limitations and security

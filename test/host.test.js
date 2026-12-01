@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { LauncherFactory, sshArgs } from '../src/host/launcher.js'
-import { MenuRegistry } from '../src/host/menu.js'
+import { LaunchTargets } from '../src/host/launch-targets.js'
 import { toHostView, validateHostInput } from '../src/host/model.js'
+import { SshTerminalService } from '../src/host/service.js'
 import { parseSshG } from '../src/host/sshconfig.js'
 import { HostStore } from '../src/host/store.js'
 
@@ -19,7 +20,6 @@ const RECORD = {
   keyPath: '',
   proxyJump: '',
   extraArgs: [],
-  menuEntry: true,
   keepAlive: true,
   createdAt: 1,
 }
@@ -32,7 +32,7 @@ test('model rejects illegal input and keeps legal input', () => {
   const record = validateHostInput({ name: ' new ', host: 'example.com', port: '2222', user: 'deploy' }, { records: [] })
   assert.equal(record.name, 'new')
   assert.equal(record.port, 2222)
-  assert.equal(record.menuEntry, true)
+  assert.equal(record.menuEntry, undefined)
 })
 
 test('browser projection never exposes the secret', () => {
@@ -95,17 +95,51 @@ test('ssh arguments carry the jump host and extra args as argv', () => {
   assert.equal(args[args.length - 1], 'root@216.167.31.126')
 })
 
-test('menu registry adds and removes only its own candidates', () => {
+test('launch targets use the hidden list when the controller supports it', () => {
+  const controller = { config: { shellCandidates: ['/bin/bash'], launchCandidates: [] } }
+  const targets = new LaunchTargets()
+  targets.attach(controller)
+  targets.setAll(['/tmp/ssh-lisa'])
+  assert.deepEqual(controller.config.launchCandidates, ['/tmp/ssh-lisa'])
+  assert.deepEqual(controller.config.shellCandidates, ['/bin/bash'])
+  assert.equal(targets.state().mode, 'launch-candidates')
+  targets.setAll([])
+  assert.deepEqual(controller.config.launchCandidates, [])
+})
+
+test('launch targets fall back to shell candidates on an older controller', () => {
   const controller = { config: { shellCandidates: ['/bin/bash'] } }
-  const menu = new MenuRegistry()
-  menu.attach(controller)
-  menu.setAll(['/tmp/ssh-lisa'])
+  const targets = new LaunchTargets()
+  targets.attach(controller)
+  targets.setAll(['/tmp/ssh-lisa'])
   assert.deepEqual(controller.config.shellCandidates, ['/bin/bash', '/tmp/ssh-lisa'])
-  menu.setAll([])
+  assert.equal(targets.state().mode, 'shell-candidates')
+  targets.setAll([])
   assert.deepEqual(controller.config.shellCandidates, ['/bin/bash'])
-  menu.setAll(['/tmp/ssh-lisa'])
-  menu.clear()
+  targets.setAll(['/tmp/ssh-lisa'])
+  targets.clear()
   assert.deepEqual(controller.config.shellCandidates, ['/bin/bash'])
+})
+
+test('a saved host is launchable without a menu visibility flag', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ssh-term-service-'))
+  const service = new SshTerminalService({ logger: { warn: () => {} } }, { dataDir: dir })
+  const controller = { config: { shellCandidates: ['/bin/bash'], launchCandidates: [] } }
+  service.attachController(controller)
+  try {
+    const host = await service.save({ name: 'lisa', host: 'example.com', port: 22, user: 'root', auth: 'agent' }, {})
+    assert.equal(host.menuEntry, undefined)
+    const launched = await service.launch(host.id)
+    assert.ok(controller.config.launchCandidates.includes(launched.shellPath))
+    assert.deepEqual(controller.config.shellCandidates, ['/bin/bash'])
+    const health = await service.health()
+    assert.equal(health.launchMode, 'launch-candidates')
+    assert.equal(health.launchTargets, 1)
+    await service.remove(host.id)
+    assert.deepEqual(controller.config.launchCandidates, [])
+  } finally {
+    service.dispose()
+  }
 })
 
 test('ssh -G output parses into field lists', () => {

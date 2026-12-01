@@ -1,6 +1,6 @@
 /**
- * Host half of dsh-ssh-hosts: SSH host records, generated launchers, the
- * terminal shell-menu contribution, and `/api/ssh-terminal/*` routes.
+ * Host half of dsh-ssh-hosts: SSH host records, generated launchers, launch-only
+ * terminal targets, and `/api/ssh-terminal/*` routes.
  */
 
 import { registerApi } from './src/host/api.js'

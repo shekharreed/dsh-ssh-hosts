@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "SSH terminals",
-    "description": "Manage SSH hosts in the right sidebar and open them in native terminal tabs. Password, key, ssh-agent, jump hosts, and ~/.ssh/config import.",
+    "description": "Manage SSH hosts in the right sidebar and open them in native terminal tabs. The new-terminal menu stays local-shell-only. Password, key, ssh-agent, jump hosts, and ~/.ssh/config import.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
       addTitle: '添加主机',
       editTitle: '编辑主机',
       emptyTitle: '还没有 SSH 主机',
-      emptyBody: '添加一台主机后，可以从终端菜单一键连接，也可以在下面直接打开。',
+      emptyBody: '添加一台主机后，点击主机行即可在终端中连接。',
       guideDescription: '管理并连接已保存的服务器',
       import: '从 ~/.ssh/config 导入',
       importTitle: '导入 SSH 配置',
@@ -52,7 +52,6 @@ window.__ModuleLoader__.load({
       extraArgs: '额外 ssh 参数',
       extraArgsHint: '可选，空格分隔；按 argv 直接传给 ssh',
       keepAlive: '保持连接',
-      menuEntry: '在终端菜单中显示',
       advanced: '高级',
       reachable: '可达',
       authSkipped: '端口可达，认证将在首次连接时验证',
@@ -85,7 +84,7 @@ window.__ModuleLoader__.load({
       addTitle: 'Add host',
       editTitle: 'Edit host',
       emptyTitle: 'No SSH hosts yet',
-      emptyBody: 'Add a host, then open it from the terminal menu or right here.',
+      emptyBody: 'Add a host, then click it here to open a terminal.',
       guideDescription: 'Manage and connect saved servers',
       import: 'Import from ~/.ssh/config',
       importTitle: 'Import SSH config',
@@ -123,7 +122,6 @@ window.__ModuleLoader__.load({
       extraArgs: 'Extra ssh arguments',
       extraArgsHint: 'Optional, space separated; passed to ssh as argv',
       keepAlive: 'Keep alive',
-      menuEntry: 'Show in terminal menu',
       advanced: 'Advanced',
       reachable: 'Reachable',
       authSkipped: 'Port is reachable; authentication is checked on first connect',
@@ -161,6 +159,172 @@ window.__ModuleLoader__.load({
       h('path', { d: 'M11 7.5h6M11 16.5h6', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }))
     }
 
+    /** Terminal shell preference owned by the built-in terminal package. */
+    const SHELL_PREFERENCE_KEY = 'dsh.terminal.shell'
+
+    /**
+     * Keep the new-terminal shell menu and its remembered preference local-only.
+     *
+     * Plan A registers SSH launchers as launch-only targets, so the shell menu
+     * never receives them. A DSH release without that list still discovers them
+     * as shells; this guard hides those paths from the menu and restores the
+     * remembered local shell after an SSH tab has run. Both behaviors become
+     * no-ops once the Host seam is available.
+     *
+     * @param {object} ctx - client context with right-sidebar and terminal services.
+     * @param {(path: string, body?: object) => Promise<object>} request - SSH API call.
+     * @returns {{ ready: () => Promise<boolean>, beforeOpen: () => void, afterOpen: (sessionId: string, before: Set<string>, shellPath: string) => void }}
+     */
+    function createShellGuard(ctx, request) {
+      const terminals = ctx.get('webTerminals')
+      const sidebar = ctx.get('sidebarRight')
+      const watches = new Set()
+      let prefix = ''
+      let lastLocal = null
+
+      function readPreference() {
+        try {
+          return localStorage.getItem(SHELL_PREFERENCE_KEY)
+        } catch {
+          return null
+        }
+      }
+
+      function writePreference(value) {
+        try {
+          if (typeof value === 'string' && value.length > 0) localStorage.setItem(SHELL_PREFERENCE_KEY, value)
+          else localStorage.removeItem(SHELL_PREFERENCE_KEY)
+        } catch {
+          // Private browsing or quota failure leaves the preference unchanged.
+        }
+      }
+
+      function isLauncher(path) {
+        return prefix.length > 0 && typeof path === 'string' && path.startsWith(prefix)
+      }
+
+      function asLocalShell(value) {
+        return typeof value === 'string' && value.length > 0 && !isLauncher(value) ? value : null
+      }
+
+      function rememberCurrent() {
+        if (prefix.length === 0) return lastLocal
+        const current = asLocalShell(readPreference())
+        if (current !== null) lastLocal = current
+        return lastLocal
+      }
+
+      function restorePreference() {
+        if (prefix.length === 0) return
+        const current = readPreference()
+        if (current !== null && !isLauncher(current)) {
+          lastLocal = current
+          return
+        }
+        writePreference(lastLocal)
+      }
+
+      function healPreference() {
+        const current = readPreference()
+        const local = asLocalShell(current)
+        if (local !== null) lastLocal = local
+        else if (current !== null) writePreference(null)
+      }
+
+      let prefixTask
+
+      /** Resolve the launcher directory once; retry after a failed health call. */
+      function ensurePrefix() {
+        if (prefix.length > 0) return Promise.resolve(true)
+        if (prefixTask !== undefined) return prefixTask
+        prefixTask = request('/health').then(result => {
+          if (typeof result.dataDir !== 'string' || result.dataDir.length === 0) return false
+          prefix = result.dataDir.replace(/\/+$/u, '') + '/bin/'
+          healPreference()
+          return true
+        }).catch(() => false).finally(() => { prefixTask = undefined })
+        return prefixTask
+      }
+
+      if (terminals !== undefined && terminals !== null && typeof terminals.launchShells === 'function') {
+        const original = terminals.launchShells
+        const filtered = async (sessionId, signal) => {
+          await ensurePrefix()
+          const result = await original.call(terminals, sessionId, signal)
+          if (result === null || typeof result !== 'object' || !Array.isArray(result.shells)) return result
+          const shells = result.shells.filter(shell => shell !== null && typeof shell === 'object' && !isLauncher(shell.path))
+          const selectedShell = shells.some(shell => shell.path === result.selectedShell) ? result.selectedShell : shells[0]?.path
+          return { ...result, shells, selectedShell }
+        }
+        try {
+          terminals.launchShells = filtered
+          ctx.effect(() => () => {
+            if (terminals.launchShells === filtered) terminals.launchShells = original
+          }, 'ssh-terminal: shell menu filter')
+        } catch {
+          // A non-writable service keeps the menu as the Host reported it.
+        }
+      }
+
+      ctx.effect(() => () => {
+        for (const finish of [...watches]) finish()
+      }, 'ssh-terminal: shell preference watches')
+
+      void ensurePrefix()
+
+      return {
+        ready() {
+          return ensurePrefix()
+        },
+        beforeOpen() {
+          rememberCurrent()
+        },
+        afterOpen(sessionId, before, shellPath) {
+          void ensurePrefix().then(ready => {
+            if (!ready) return
+            if (sidebar === undefined || sidebar === null || typeof sidebar.tabsIn !== 'function'
+              || terminals === undefined || terminals === null || typeof terminals.view !== 'function') {
+              restorePreference()
+              return
+            }
+            let tab
+            try {
+              tab = sidebar.tabsIn(sessionId).find(candidate => candidate.kind === 'terminal' && !before.has(candidate.id))
+            } catch {
+              tab = undefined
+            }
+            if (tab === undefined) {
+              restorePreference()
+              return
+            }
+            let view
+            try {
+              view = terminals.view(sessionId, tab.id, tab.contentId, undefined, shellPath)
+            } catch {
+              restorePreference()
+              return
+            }
+            let done = false
+            let unsubscribe = () => {}
+            const finish = () => {
+              if (done) return
+              done = true
+              unsubscribe()
+              watches.delete(finish)
+              restorePreference()
+            }
+            unsubscribe = view.state.subscribe(() => {
+              const phase = view.state.getSnapshot().phase
+              if (phase !== 'idle' && phase !== 'loading') finish()
+            })
+            watches.add(finish)
+            const phase = view.state.getSnapshot().phase
+            if (phase !== 'idle' && phase !== 'loading') finish()
+          })
+        },
+      }
+    }
+
     /**
      * Browser-side API: JSON calls plus opening a terminal tab.
      * @param {object} ctx - client context.
@@ -190,6 +354,7 @@ window.__ModuleLoader__.load({
         }
         return data
       }
+      const guard = createShellGuard(ctx, request)
       return {
         list: () => request('/hosts'),
         save: (host, secret) => request('/hosts/save', { host, secret }),
@@ -199,9 +364,20 @@ window.__ModuleLoader__.load({
         importHosts: aliases => request('/hosts/import', { aliases }),
         launch: id => request('/launch', { id }),
         health: () => request('/health'),
-        openTerminal(sessionId, shellPath) {
+        async openTerminal(sessionId, shellPath) {
           if (!ctx.sidebarRight || typeof ctx.sidebarRight.openTabIn !== 'function') throw new Error(t('terminalMissing'))
+          await guard.ready()
+          const before = new Set()
+          try {
+            if (typeof ctx.sidebarRight.tabsIn === 'function') {
+              for (const tab of ctx.sidebarRight.tabsIn(sessionId)) before.add(tab.id)
+            }
+          } catch {
+            // An unadopted layout opens the tab below; the guard then falls back to restore.
+          }
+          guard.beforeOpen()
           ctx.sidebarRight.openTabIn(sessionId, 'terminal', { params: { shellPath } })
+          guard.afterOpen(sessionId, before, shellPath)
         },
       }
     }
@@ -216,7 +392,6 @@ window.__ModuleLoader__.load({
       proxyJump: '',
       extraArgs: '',
       keepAlive: true,
-      menuEntry: true,
     }
 
     /** @param {object | null} host - existing host when editing. */
@@ -232,7 +407,6 @@ window.__ModuleLoader__.load({
         proxyJump: host.proxyJump || '',
         extraArgs: Array.isArray(host.extraArgs) ? host.extraArgs.join(' ') : '',
         keepAlive: host.keepAlive !== false,
-        menuEntry: host.menuEntry !== false,
       }
     }
 
@@ -292,7 +466,7 @@ window.__ModuleLoader__.load({
         setError('')
         try {
           const launched = await client.launch(host.id)
-          client.openTerminal(sessionId, launched.shellPath)
+          await client.openTerminal(sessionId, launched.shellPath)
           setNotice(`${t('connect')}: ${launched.label}`)
         } catch (failure) {
           setError(failure.message)
@@ -469,7 +643,6 @@ window.__ModuleLoader__.load({
           proxyJump: form.proxyJump,
           extraArgs: form.extraArgs,
           keepAlive: form.keepAlive,
-          menuEntry: form.menuEntry,
         }
       }
 
@@ -577,10 +750,7 @@ window.__ModuleLoader__.load({
               })),
               h('label', { className: 'dsh-ssh-check' },
                 h('input', { type: 'checkbox', checked: form.keepAlive, onChange: event => patch('keepAlive', event.target.checked) }),
-                h('span', null, t('keepAlive'))),
-              h('label', { className: 'dsh-ssh-check' },
-                h('input', { type: 'checkbox', checked: form.menuEntry, onChange: event => patch('menuEntry', event.target.checked) }),
-                h('span', null, t('menuEntry')))),
+                h('span', null, t('keepAlive')))),
             resultLine,
             error ? h('div', { className: 'dsh-ssh-form-error' }, error) : null),
           h('div', { className: 'dsh-ssh-modal-foot' },
@@ -762,7 +932,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['sidebarRight', 'sidebarRightTabs', 'slots', 'locale'],
+      inject: ['sidebarRight', 'sidebarRightTabs', 'slots', 'locale', 'webTerminals'],
       apply,
     }
   },

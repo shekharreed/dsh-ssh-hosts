@@ -1,13 +1,13 @@
 # dsh-ssh-hosts
 
-SSH host management and native terminal tabs in the **DeepSeek Harness** right sidebar. Save hosts in an **SSH** panel, then open them directly from the terminal's installed-shell menu. Passwords, private keys, ssh-agent, jump hosts, and read-only `~/.ssh/config` import are supported.
+SSH host management and native terminal tabs in the **DeepSeek Harness** right sidebar. Save hosts in an **SSH** panel and open one as a native terminal tab. The terminal's new-terminal menu stays local-shell-only: SSH hosts are launch-only targets, not shells. Passwords, private keys, ssh-agent, jump hosts, and read-only `~/.ssh/config` import are supported.
 
-> **Status:** version 0.2.1. Install from npm, a tagged release, or a local checkout.
+> **Status:** version 0.3.0. Install from npm, a tagged release, or a local checkout.
 
 ## Features
 
 - **SSH panel** in the right sidebar: host list, empty state, add / edit / delete, and connection test.
-- **Terminal menu entry** per saved host (`SSH · <name>`) that opens a native terminal tab directly.
+- **Launch-only targets** — clicking a host row opens a native terminal tab. SSH launchers never appear in the new-terminal shell menu; the tab title is `SSH · <name>`.
 - **Native terminal reuse** — DSH's xterm.js + PTY provides themes, font size, scrollback, resize, copy/paste, floating and fullscreen modes, and full-screen programs such as `vim`, `htop`, and `tmux`.
 - **Authentication** — password, private key, or ssh-agent, with optional ProxyJump and extra `ssh` arguments.
 - **Credential handling** — passwords are saved by default (or entered per session); a generated askpass helper answers prompts. Secrets stay on the Host.
@@ -74,8 +74,8 @@ Host tools and HTTP routes reload when the profile recomposes. After editing `cl
 
 1. Open the right sidebar and select **SSH** (the guide card is **SSH hosts**).
 2. Select **Add host**, enter name, host, port, user, and authentication, then optionally run **Test connection** to verify reachability.
-3. After saving, the host appears in the list and as `SSH · <name>` in the terminal's installed-shell menu.
-4. Select the host row or the menu entry to open a terminal tab on the remote system.
+3. After saving, the host appears in the list; the terminal tab title is `SSH · <name>`.
+4. Select the host row to open a terminal tab on the remote system.
 5. Use **Import from ~/.ssh/config** to load existing aliases; the file is never modified.
 
 ## Configuration
@@ -90,7 +90,15 @@ The bundle accepts an optional config object:
 | `sshConfigPath` | `~/.ssh/config` | Source file for the read-only import. |
 | `connectTimeoutMs` | `8000` | Connect timeout used when building the terminal launcher. |
 | `probeTimeoutMs` | `20000` | Timeout for the connection test. |
-| `menuEntries` | `true` | Show saved hosts in the terminal's installed-shell menu. |
+
+## Terminal integration
+
+SSH terminals reuse DSH's built-in `terminal` tab type; the plugin adds no terminal UI. The Host registers each generated launcher as a **launch-only target**:
+
+- On a DSH whose terminal controller exposes `launchCandidates`, launchers go there. The new-terminal shell menu discovers only `shellCandidates`, so SSH hosts never appear in it, while an explicit `shellPath` still resolves.
+- On older DSH versions the launchers fall back to `shellCandidates`. A small client compatibility layer hides them from the shell menu and restores the remembered local shell (`dsh.terminal.shell`) after an SSH tab starts. It becomes a no-op once the Host seam is available.
+
+The seam and its deletion condition are documented in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Data and security
 
@@ -104,7 +112,7 @@ $DSH_HOME/ssh-terminal/
 ```
 
 - The repository contains no credentials; `secrets.json`, `hosts.json`, and `bin/` are git-ignored.
-- Deleting a host removes its saved credentials and menu entry; already-open terminals keep running.
+- Deleting a host removes its saved credentials and launch target; already-open terminals keep running.
 - The browser never receives saved secrets — the Host answers prompts through the askpass helper.
 
 ## HTTP API
@@ -120,7 +128,7 @@ All routes are exact owner-only routes on DSH's authenticated `/api` carrier.
 | `GET` | `/api/ssh-terminal/ssh-config` | Read importable `~/.ssh/config` aliases |
 | `POST` | `/api/ssh-terminal/hosts/import` | Import selected aliases |
 | `POST` | `/api/ssh-terminal/launch` | Prepare a terminal launch descriptor |
-| `GET` | `/api/ssh-terminal/health` | ssh availability, host count, menu state |
+| `GET` | `/api/ssh-terminal/health` | ssh availability, host count, launch mode and target count |
 
 ## Documentation
 
@@ -138,9 +146,10 @@ npm run check   # node --check index.js client.js + node --test
 Layout:
 
 ```
-index.js                 Host apply: service + routes + terminal menu
+index.js                 Host apply: service + routes + launch targets
 client.js                Web client module: SSH panel and terminal actions
-src/host/service.js      Host/credential service, launcher and menu sync
+src/host/service.js      Host/credential service, launcher and launch-target sync
+src/host/launch-targets.js  Launch-only controller registration
 src/host/store.js        Owner-only file store under $DSH_HOME/ssh-terminal
 src/host/sshconfig.js    Read-only ~/.ssh/config reader
 src/host/api.js          /api/ssh-terminal/* routes

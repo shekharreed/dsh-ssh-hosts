@@ -1,6 +1,6 @@
 # SSH Terminal Plugin · Product and Interaction Design
 
-> Status: design draft (pending review)
+> Status: implemented in 0.3.0 as Plan A (launch-only targets); see §14.
 > Date: 2026-11-30
 > Plugin working name: `dsh-ssh-hosts` (sidebar page name `SSH`)
 > Target DSH: 0.2.2-rc.2 (right-sidebar terminal already built in)
@@ -9,17 +9,16 @@
 
 ## 0. One-Liner and Entry Points
 
-Put "configuring SSH hosts" and "opening a remote terminal" into the right sidebar: **manage hosts in one place, quick-connect in one place (the terminal menu), and what opens is a native terminal**.
+Put "configuring SSH hosts" and "opening a remote terminal" into the right sidebar: **manage and connect in one place (the SSH page), and what opens is a native terminal**. The new-terminal shell menu stays local-shell-only.
 
-Three entry points, ordered by frequency of use:
+Two entry points, ordered by frequency of use:
 
 | Entry | Location | Purpose |
 |---|---|---|
 | Main entry | New `SSH` page in the right sidebar | Manage hosts, test, import, connect |
-| Shortcut entry | The `已安装 shell` ("installed shell") menu of the terminal guide | One item per host; skip the management page and open a terminal directly |
 | Discovery entry | The `SSH 主机` ("SSH Hosts") card in the right sidebar guide | Tells the user after first install that this capability exists |
 
-No standalone page, no new window, no leaving DSH.
+No standalone page, no new window, no leaving DSH, and no SSH entry in the terminal shell menu.
 
 ---
 
@@ -40,7 +39,7 @@ No standalone page, no new window, no leaving DSH.
 ### 1.3 Goals
 
 1. Any SSH host (nothing hardcoded), supporting passwords, private keys, ssh-agent, and jump hosts.
-2. Add once, then enter a remote shell from the menu with one click; vim / htop / tmux / colors / window size all work.
+2. Add once, then enter a remote shell from the SSH page with one click; vim / htop / tmux / colors / window size all work.
 3. Creating, editing, and deleting hosts, testing, and importing `~/.ssh/config` all happen inside DSH, **with no restart required**.
 4. Passwords are saved by default (a 0600 file on the local machine); you can also choose not to save them and type them in the terminal each time.
 5. Failures have a clear cause (DNS, port, authentication, fingerprint, terminal quota) and can be retried.
@@ -55,7 +54,7 @@ No standalone page, no new window, no leaving DSH.
 
 ### 1.5 Design Principles
 
-1. **Manage in one place, connect in one place**: the list page handles "configuration", the terminal menu handles "daily use".
+1. **Manage in one place, connect in one place**: the SSH page handles both configuration and daily use.
 2. **Native reuse**: terminal UI, theme, font size, scrolling, resize, and reconnect all use DSH's built-in capabilities; no duplicate xterm is built.
 3. **Progressive disclosure**: manual add needs only 4 fields (name / host / port / user + authentication); advanced items are collapsed.
 4. **Secure by default**: by default the password is typed in the terminal only once; `保存密码` ("Save password") is an explicit checkbox; keys are preferred.
@@ -73,12 +72,10 @@ Right Sidebar
 │  ├─ Host list (row = one host)
 │  └─ Empty state: add / import from ~/.ssh/config
 ├─ Terminal tab (type terminal, DSH native)
-│  └─ Opened with { shellPath: <this plugin's launcher> }
+│  └─ Opened with { shellPath: <this plugin's launcher> }, titled SSH · <host>
 └─ guide (when the right sidebar is empty)
    ├─ SSH Hosts card (this plugin)
-   └─ New terminal card (native)
-Terminal shell menu
-└─ SSH · Los Angeles Production / SSH · Tokyo Test (one item per host)
+   └─ New terminal card (native; shell menu lists local shells only)
 ```
 
 ### 2.1 SSH Page
@@ -90,11 +87,12 @@ Terminal shell menu
 - The loading state uses a 2–3 line skeleton to avoid blank flicker; failures show a retryable error bar.
 - Rows support the keyboard: `Tab` to focus, `Enter` to connect, and the `⋯` menu is keyboard-operable.
 
-### 2.2 Terminal Menu
+### 2.2 Terminal Integration
 
-- Every host with `在菜单中显示` ("Show in menu") enabled contributes one shell candidate.
-- Menu label = launcher file name (`SSH · <主机名>`, "SSH · <host name>"), because that is exactly the terminal tab title.
-- Turning that switch off → the candidate is removed immediately; terminals that are already open are unaffected.
+- SSH hosts are **launch-only targets**, never shell-menu choices. The Host registers each launcher in the controller's hidden target list (`launchCandidates`); the new-terminal menu discovers only `shellCandidates`.
+- The tab title comes from the launcher file name (`SSH · <主机名>`), which is also what the native terminal shows.
+- The remembered shell preference (`dsh.terminal.shell`) records only local shell choices. Opening an SSH tab never changes it.
+- A DSH without `launchCandidates` still resolves the launcher through `shellCandidates`; the Client compatibility layer hides it from the menu and restores the preference. It is deleted when the Host seam is available everywhere (§14).
 
 ---
 
@@ -107,7 +105,7 @@ Terminal shell menu
 │                                                                  │
 │                         [ server icon ]                          │
 │                         No SSH hosts yet                         │
-│ After adding a host, connect from the terminal menu in one click │
+│ After adding a host, click it to connect in a terminal           │
 │                                                                  │
 │                          [＋ Add host]                           │
 │                   [Import from ~/.ssh/config]                    │
@@ -134,7 +132,7 @@ Terminal shell menu
 ```
 
 - Status dot: green = reachable on the last test, gray = untested, red = failed.
-- Row click = connect; `⋯` = edit / test / copy ssh command / menu visibility toggle / delete.
+- Row click = connect; `⋯` = edit / test / copy ssh command / delete.
 - Delete shows a confirmation: `删除后已打开的终端不受影响` ("deleting does not affect terminals that are already open").
 
 ### 3.3 Add / Edit Host (modal, width about 440)
@@ -153,7 +151,6 @@ Terminal shell menu
 │     Jump host [user@jump:22]                            │
 │     Extra arguments []                                  │
 │    [x] Keepalive (ServerAlive)                          │
-│    [x] Show in terminal menu                            │
 │                                                         │
 │ ✓ Reachable 12ms · root@… · Ubuntu 5.15                 │
 │ ────────────────────────────────────────────────────────│
@@ -166,7 +163,7 @@ Details:
 - Switching the authentication method shows only the relevant fields; next to the password field there is a hint: `不保存时，每次在终端输入` ("if not saved, you will be prompted in the terminal each time").
 - The test button validates locally first, then runs the Host test; the result is shown inline and does not interrupt the form.
 - The fingerprint is shown on the second line of the test result (displayed read-only after the first save).
-- After saving: close the modal, insert and highlight the host in the list, and update the menu candidates (no page refresh needed).
+- After saving: close the modal, insert and highlight the host in the list, and update the launch targets (no page refresh needed).
 
 ### 3.4 Test Results
 
@@ -207,9 +204,9 @@ root@remote:~# htop
 1. Install the plugin → the `SSH 主机` ("SSH Hosts") card appears in the right sidebar guide, and the `SSH` page can be opened from the tab bar.
 2. Open the SSH page → empty state.
 3. Click `添加主机` ("Add host") → fill in the 4 fields → (optionally) test → save.
-4. The host appears in the list, and `SSH · 洛杉矶生产` ("SSH · Los Angeles Production") appears in the terminal shell menu.
+4. The host appears in the list; its tab title will be `SSH · 洛杉矶生产` ("SSH · Los Angeles Production").
 5. Click the host row → the terminal tab opens → first host fingerprint confirmation (accept-new, silent) → password prompt → remote shell.
-6. From the second time on: click the host in the terminal menu and the terminal opens directly.
+6. From the second time on: click the host row and the terminal opens directly.
 
 > Experience when the password is not stored: enter the password once per new tab; optionally enable `连接复用` ("connection reuse") so later tabs need no input (see 7.6.3).
 
@@ -249,16 +246,20 @@ Failure branches:
   - For each alias, run `ssh -G <alias>` to fetch the **effective values** (`Include`, `Match`, and defaults are handled automatically), mapping `hostname/user/port/identityfile/proxyjump`.
   - Multi-select import; deduplicate by `host+port+user`, and mark existing ones `已添加` ("already added").
   - Import only reads the file and does not modify `~/.ssh/config`; nothing is written back (snapshot semantics).
-- Menu visibility toggle: controlled separately, so the menu stays clean when there are many hosts.
+- No menu visibility toggle: the SSH page is the only connection entry, so every host stays launchable regardless of any display preference.
 
-### 4.5 Menu Candidate Lifecycle
+### 4.5 Launch Target Lifecycle
 
 ```
-Plugin load → read hosts.json → generate launcher → append to terminalController.config.shellCandidates
+Plugin load → read hosts.json → generate launcher → register in config.launchCandidates
+              (older DSH: shellCandidates fallback + client menu filter)
 Host save → rewrite launcher → update if present / append if absent
-Host delete → remove candidate
-Plugin uninstall → remove all candidates (keep hosts.json and credentials)
+Host delete → remove target
+Plugin uninstall → remove all targets (keep hosts.json and credentials)
 ```
+
+The target list is independent of any user-facing menu state: there is no per-host
+visibility flag, so hiding a host from a menu can never make it unlaunchable.
 
 ---
 
@@ -336,7 +337,7 @@ Browser (Client plugin)                        Host (plugin)
 │ SSH page (tab type ssh)    │ ──────────────▶ │ Routes: hosts / test / import  │
 │  · List / Form / Test      │                 │  · HostStore (JSON 0600)       │
 │  · openTabIn('terminal')   │                 │  · LauncherFactory             │
-│ Terminal tab (DSH native)  │                 │  · MenuRegistry (candidate)    │
+│ Terminal tab (DSH native)  │                 │  · LaunchTargets (hidden)      │
 │  · xterm.js / PTY stream   │                 │  · ProbeService                │
 └────────────────────────────┘                 │  · ctx.credentials             │
                                                └────────────────┬───────────────┘
@@ -355,7 +356,7 @@ dsh-ssh-hosts/
 ├─ icon.svg
 ├─ locale/{zh,en}.json
 ├─ docs/DETAIL.md
-├─ src/host/{store,launcher,menu,probe,sshconfig,api}.js
+├─ src/host/{store,launcher,launch-targets,probe,sshconfig,api}.js
 ├─ src/client/{page,form,modal,rows}.js
 └─ test/*.test.js
 
@@ -373,11 +374,11 @@ $DSH_HOME/ssh-terminal/
 
 **HostStore**: reads and writes `hosts.json` with atomic writes (temporary file + rename) and schema validation; when the file is corrupt, the original is preserved and `E_STORE_CORRUPT` is reported.
 
-**LauncherFactory**: generates a script per host (see 7.6.1). After generation it applies `chmod 755`; the file name = the menu label.
+**LauncherFactory**: generates a script per host (see 7.6.1). After generation it applies `chmod 755`; the file name is the terminal tab title.
 
-**MenuRegistry**:
-- `ctx.get('terminalController')` → the `config.shellCandidates` array.
-- Appends absolute paths; on uninstall/delete it removes them via splice; if the array is not writable, it calls `logger.warn` and degrades (the page still works, only the menu entries are missing).
+**LaunchTargets**:
+- `ctx.get('terminalController')` → `config.launchCandidates` when present, else `config.shellCandidates`.
+- Appends absolute paths; on uninstall/delete it removes them via splice; if no candidate array is exposed, it calls `logger.warn` and degrades (the page still works, but terminals cannot launch).
 - Note: `discoverShells` always appends `-i` to candidates, so the launcher must ignore `"$@"`.
 
 **ProbeService**:
@@ -431,7 +432,6 @@ interface HostRecord {
   keyPath?: string            // auth=key
   proxyJump?: string
   extraArgs?: string[]
-  menuEntry: boolean          // default true
   keepAlive: boolean          // default true
   saveSecret: boolean         // default false
   createdAt: number
@@ -493,7 +493,7 @@ exec '/usr/bin/ssh' -o NumberOfPasswordPrompts=1 …
 | Opening a tab from a plugin | `ctx.sidebarRight.openTabIn(sessionId, kind, { params })` | sidebar-right `src/client/service.ts` |
 | Terminal title | `info.title = shell.name` (candidate → basename) | terminal-controller `src/index.ts:444` |
 | Candidate arguments | `discoverShells` always passes `-i` to candidates | terminal-controller `src/shells.ts` |
-| Appending candidates at runtime | `terminalController.config.shellCandidates` is a live array | terminal-controller source; `dsh-remote` does the same |
+| Launch-only targets | `terminalController.config.launchCandidates` (Plan A seam); falls back to the live `shellCandidates` array on older DSH | terminal-controller source; §14 |
 | Host routes | `ctx.connection.fetch.register({ path, methods, requestBody, fetch })` | `@local/task-board` `src/host/api.js` |
 | Credentials (deprecated) | `ctx.credentials` records were evaluated; a separate askpass process cannot read the Host Context, so the plugin manages its own 0600 file instead | `@deepseek-ai/dsh-credentials` README |
 | Terminal limit | 8 per Session by default | terminal-controller Config |
@@ -502,8 +502,7 @@ exec '/usr/bin/ssh' -o NumberOfPasswordPrompts=1 …
 
 - The terminal tab type is registered with `multiple: true`: each host click creates a new tab (no dedupe), and the same host can be opened several times.
 - Each tab's title = the selected item's `shell.name` = the launcher file name; the **file name is therefore the product copy**, in the uniform format `SSH · <名称>` ("SSH · <name>").
-- Menu discovery happens when the menu is opened, so after the host saves a host, it is visible the next time the menu is opened, with no page refresh.
-- Closing the tab makes DSH terminate the ssh process; the `已打开` ("opened") marker on the SSH page is only a hint and does not own the process.
+- The SSH page is the only entry: a saved host is launchable immediately, with no menu refresh and no visibility flag. Closing the tab makes DSH terminate the ssh process; the `已打开` ("opened") marker on the SSH page is only a hint and does not own the process.
 
 ### 7.9 Implementation Contracts (Module Level)
 
@@ -523,11 +522,11 @@ interface LauncherFactory {
   cleanupOrphans(records: HostRecord[]): Promise<void>
 }
 
-interface MenuRegistry {
-  add(path: string): () => void      // returns an undo function; throws if the array is not writable
-  replace(id: string, path: string): void
-  remove(path: string): void
+interface LaunchTargets {
+  attach(controller: object): void
+  setAll(paths: string[]): void
   clear(): void
+  state(): { attached: boolean; mode: 'launch-candidates' | 'shell-candidates'; size: number }
 }
 
 interface ProbeService {
@@ -569,7 +568,8 @@ Conventions:
 | iframe web terminal (ttyd etc.) | Violates DSH UI practice: no access to theme/font size/session, plus one more service |
 | Modifying the terminal component to add a `重连` ("reconnect") button | Part of DSH itself, beyond the plugin boundary; replaced by reconnecting from the SSH page |
 | `ctx.credentials` records + loopback secret bridge | askpass is a separate process and cannot read the Host Context; the bridge adds another port/token surface. Changed to a plugin-managed 0600 file: same protection boundary, smaller attack surface |
-| Cramming all 20 hosts into the shell menu | Menu pollution; handled by a `菜单显示` ("show in menu") toggle plus the SSH page |
+| Cramming all 20 hosts into the shell menu | Rejected: SSH hosts are launch-only targets, so the menu stays local-shell-only |
+| Directly deleting launchers from `shellCandidates` | Breaks `userLaunch`, which rejects a `shellPath` missing from discovery; the seam or the compatibility layer is required |
 
 ---
 
@@ -579,7 +579,7 @@ Conventions:
 
 - Host: storage, launcher, candidate registration, routes (list/save/delete/launch/test), ssh existence check.
 - Client: SSH page (list/empty state/connect), add form (basic fields), delete, i18n skeleton.
-- Acceptance: add manually → the menu entry appears → click through to a remote shell.
+- Acceptance: add a host manually → click its row → a remote shell opens.
 
 ### M2 Full Management (about 2 days)
 
@@ -589,7 +589,7 @@ Conventions:
 
 ### M3 Polish (about 1–2 days)
 
-- Status dot/last test, menu toggle, narrow-column and dark-theme checks, empty-state illustration, plugin detail page, icon.
+- Status dot/last test, narrow-column and dark-theme checks, empty-state illustration, plugin detail page, icon.
 - Verification of rollback on plugin uninstall (candidate removal, launcher cleanup).
 - The full acceptance checklist passes.
 
@@ -603,16 +603,16 @@ Conventions:
 ## 9. Acceptance Checklist
 
 1. After installation, a `SSH 主机` ("SSH Hosts") card appears in the guide; opening the SSH page shows the empty state.
-2. Add a host (password authentication) → it appears in the list → the terminal menu shows `SSH · <名称>`.
+2. Add a host (password authentication) → it appears in the list; the new-terminal shell menu shows no SSH entry.
 3. Click a host → a new terminal tab → the remote shell is usable; `vim`/`htop` work normally, resize works normally.
 4. A second host opened in parallel, the two tabs independent.
-5. Edit the name → the list/menu/new tab title update; already-open terminals are unaffected.
-6. Delete a host → it is removed from the list and the menu; already-open terminals keep running.
+5. Edit the name → the list and the next tab title update; already-open terminals are unaffected.
+6. Delete a host → it is removed from the list and from the launch targets; already-open terminals keep running.
 7. Test connection: the copy for the three outcomes reachable/timeout/authentication failure is correct, and latency and fingerprint are displayed.
 8. Import `~/.ssh/config`: Host/User/Port/Key are parsed, duplicates are marked `已添加` ("already added").
 9. After the password is saved, the second connection no longer prompts; the password never appears in GET responses, the page, or logs.
 10. Refresh the page: terminals reconnect automatically; SSH page data is not lost.
-11. Uninstall the plugin: the shell menu returns to its original state with no leftover candidates; data is still there after reinstalling.
+11. Uninstall the plugin: the launch target list returns to its original state; the shell menu was never changed; data is still there after reinstalling.
 12. Narrow column (≤380px) and dark theme: no overflow, no contrast problems.
 13. No errors in the browser console; the plugin detail page shows a description of the actual functionality.
 
@@ -622,7 +622,7 @@ Conventions:
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Menu label is the file name | Chinese characters/spaces/duplicate names | Sanitize + uniquify; the label is also the tab title, documented |
+| Launcher file name is the tab title | Chinese characters/spaces/duplicate names | Sanitize + uniquify; the file name is the tab title, documented |
 | Source of the askpass bridge's loopback address | Password saving unusable | Read it from a runtime service in M2; hardcoding is forbidden |
 | No `重连` button inside the terminal tab | Fragmented experience | Reconnect from the SSH page; the tab keeps the exit code |
 | DSH upgrades change slots/parameters | Page or terminal launch fails | Pin the peer range; follow up with upgrade guidance |
@@ -633,7 +633,7 @@ Conventions:
 Open questions:
 
 1. ~~Default for password saving~~: settled as **save by default** (user requirement), can be turned off with a checkbox.
-2. Should "the menu shows only the most recent N hosts" be allowed? Decide in M3.
+2. ~~Should "the menu shows only the most recent N hosts" be allowed?~~ Settled: SSH hosts are not menu entries; the SSH page is the only connection entry.
 3. Should `~/.ssh/config` be the single source of truth (like dsh-remote)? The current design imports a snapshot and does not write back.
 4. Whether the Agent tools belong to this product (a v3 decision).
 
@@ -660,13 +660,15 @@ Install → guide "SSH Hosts" → SSH page
                                    │ ssh to host
                                    ▼
                               remote shell (vim/htop/tmux)
-Terminal shell menu ── SSH · hostname ──▶ open terminal directly
+SSH page · host row ──▶ native terminal tab (title: SSH · hostname)
 ```
 
 
 ---
 
 ## 13. Implementation Record (2026-12-01)
+
+> Historical record of 0.1.0; the entry model in §2.2 and §14 supersedes its terminal-menu shortcut.
 
 - The plugin is implemented and installed: `dsh-ssh-hosts` 0.1.0 (installed as a linked local directory, bundle enabled, `application: applied`).
 - Code location: `dsh-ssh-hosts/` (Host routes/storage/launcher/menu/probe + Client SSH page).
@@ -680,3 +682,60 @@ Terminal shell menu ── SSH · hostname ──▶ open terminal directly
   4. The client slot `dsh-ssh-hosts` is registered as active in the live page.
 - Pending user confirmation: opening the `SSH 主机` page in the right sidebar and clicking `vps-example` to open a terminal tab (browser rendering cannot be verified directly by the Agent).
 - Known limitations: v1 is POSIX only; no file transfer/port forwarding/Agent tools; passwords are stored in a local 0600 file.
+
+---
+
+## 14. Plan A: launch-only terminal targets (2026-12-01)
+
+### 14.1 Decision
+
+SSH hosts are connections, not shells. The plugin therefore keeps the new-terminal
+shell menu local-shell-only and makes the SSH page the single connection entry.
+The terminal surface is unchanged: every SSH tab is still a native `terminal` tab
+rendered by DSH's `TerminalBody`, opened with an explicit `shellPath`.
+
+### 14.2 Host seam (required DSH change)
+
+The terminal controller must distinguish menu choices from launchable executables:
+
+1. Add `launchCandidates: string[]` (default `[]`) to the terminal controller Config.
+2. `@Remote shells()` (the new-terminal menu) discovers only `shellCandidates`.
+3. `userLaunch` resolves `request.shellPath` against `shellCandidates` plus
+   `launchCandidates`; `agentShell` keeps using `shellCandidates`.
+4. `TerminalView.refresh()` calls `rememberShell` only when `this.shellPath` is
+   undefined (a menu or default choice). An explicit `shellPath` never rewrites
+   `dsh.terminal.shell`.
+
+The plugin detects the seam at runtime: `LaunchTargets` registers into
+`config.launchCandidates` when the array exists, and falls back to
+`config.shellCandidates` otherwise. `GET /api/ssh-terminal/health` reports the
+active mode as `launchMode`.
+
+### 14.3 Client compatibility layer (temporary)
+
+On a DSH without `launchCandidates`, the Client half keeps the target behavior:
+
+- It wraps `webTerminals.launchShells` and removes paths under the plugin's
+  `dataDir + '/bin/'` from the returned shell list.
+- It heals a `dsh.terminal.shell` value that points at a launcher on load, and
+  restores the last local shell after an SSH tab's terminal model leaves the
+  loading phase.
+
+The layer is idempotent and becomes a no-op once the controller stops offering
+launchers as shells.
+
+### 14.4 Invariants
+
+- The shell menu never contains `SSH · *`.
+- The plain new-terminal action always starts a local shell.
+- Every saved host is launchable from the SSH page, independent of any display
+  flag (the old `menuEntry: false` made a host unlaunchable; that flag is gone).
+- Uninstalling the plugin removes only its own launch targets; the shell menu and
+  already-open terminals are unaffected.
+
+### 14.5 Deletion condition
+
+When the pinned DSH baseline exposes `launchCandidates`, delete the Client
+compatibility layer (`createShellGuard` in `client.js`), drop the `shell-candidates`
+fallback from `LaunchTargets`, and keep only the hidden-list path. The plugin then
+contains no menu filtering or preference repair.

@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-hosts",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "SSH hosts and native terminal tabs in the DSH right sidebar",
   "license": "MIT",
   "keywords": [
